@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-GB"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101820"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Boro First">
+<link rel="manifest" href="manifest.json"><title>Boro First Live</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#1d2a35;--line:#344653;--red:#c8102e;--muted:#aab5bf;--green:#65d69a;--amber:#f2c45c}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(#1a2934,#101820 280px);color:#f5f7fa;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+main{max-width:760px;margin:auto;padding:env(safe-area-inset-top) 14px calc(28px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:center;padding:22px 4px 18px}.brand{font-size:20px;font-weight:900;letter-spacing:.08em}.brand b{color:#ed526a}.sub,.muted{color:var(--muted);font-size:12px;margin-top:4px}
+button{background:#263844;border:1px solid #40515e;color:white;border-radius:12px;padding:11px 14px;font-weight:750}
+.status{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;padding:0 4px 12px}
+.section{font-size:12px;letter-spacing:.12em;font-weight:900;margin:20px 4px 9px;display:flex;justify-content:space-between}
+.match{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:13px;margin:9px 0}
+.match.boro{border-color:#a92a40;background:linear-gradient(120deg,#39202a,#1d2a35 75%)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}.team{font-size:14px;line-height:1.7;font-weight:650}.score{font-size:21px;font-weight:900;text-align:center;white-space:nowrap}.time{font-size:11px;color:var(--muted);font-weight:750;text-align:center;margin-top:3px}
+.tag{background:var(--red);border-radius:5px;padding:3px 6px;font-size:9px;margin-left:6px}
+.events{border-top:1px solid #ffffff20;margin-top:10px;padding-top:8px;display:grid;gap:5px;font-size:12px}.assist{color:var(--muted)}
+.empty{background:var(--panel);border-radius:14px;padding:22px;text-align:center;color:var(--muted)}footer{text-align:center;color:#82919d;font-size:11px;padding:22px 0}.error{color:#ff8798}
+</style></head><body><main>
+<header><div><div class="brand">BORO <b>FIRST</b> LIVE</div><div class="sub">Every score. Boro at the top.</div></div><button id="refresh">↻ Refresh</button></header>
+<div class="status"><span id="today">TODAY</span><span id="updated">Loading scores…</span></div>
+<div id="boro"></div><div id="premier"></div>
+<footer>Refreshes every 60 seconds while this page is open.<br>Match events and assists shown when supplied by the data provider.</footer>
+</main><script>
+const API='https://site.api.espn.com/apis/site/v2/sports/soccer';
+const ALT='https://site.web.api.espn.com/apis/site/v2/sports/soccer';
+const $=x=>document.getElementById(x);
+const day=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).replaceAll('-','');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function get(path){let err;for(const host of [API,ALT]){try{let r=await fetch(host+path,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}catch(e){err=e}}throw err||Error('Feed unavailable')}
+async function board(league){let j=await get('/'+league+'/scoreboard?dates='+day()+'&limit=100');return j.events||[]}
+const comp=e=>e.competitions?.[0]||{}, pair=e=>{let c=comp(e).competitors||[];return{h:c.find(x=>x.homeAway==='home')||c[0],a:c.find(x=>x.homeAway==='away')||c[1]}};
+const name=c=>c?.team?.displayName||c?.team?.name||'TBC', boro=e=>/middlesbrough/i.test(name(pair(e).h))||/middlesbrough/i.test(name(pair(e).a));
+const state=e=>e.status?.type?.state;
+function when(e){if(state(e)==='in')return (e.status.displayClock||'LIVE')+(e.status.period===2?' · 2ND':'');if(state(e)==='post'||e.status?.type?.completed)return 'FULL TIME';return new Date(e.date).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})}
+function result(e){let p=pair(e);return state(e)==='pre'?'v':(p.h?.score??0)+' – '+(p.a?.score??0)}
+function parseEvent(d){let type=(d.type?.text||d.type?.name||d.text||'').toLowerCase(),desc=d.text||d.shortText||d.description||'',names=(d.athletesInvolved||d.athletes||[]).map(a=>a.displayName||a.fullName).filter(Boolean),clock=d.clock?.displayValue||d.displayClock||'';
+if(d.scoringPlay||/goal|penalty scored|own goal/.test(type+' '+desc.toLowerCase())){let assist=names[1]||((desc.match(/assist(?:ed)? by\s+([^.,;(]+)/i)||[])[1]||'');return{line:'⚽ '+(names[0]||d.athlete?.displayName||desc||'Goal')+' '+clock,assist}}
+if(d.yellowCard||/yellow card|caution/.test(type+' '+desc.toLowerCase()))return{line:'🟨 '+(names[0]||desc)+' '+clock};
+if(d.redCard||/red card|sent off/.test(type+' '+desc.toLowerCase()))return{line:'🟥 '+(names[0]||desc)+' '+clock};return null}
+async function events(e,league){if(state(e)==='pre')return[];try{let j=await get('/'+league+'/summary?event='+e.id),raw=[...(comp(e).details||[]),...(j.scoringPlays||[]),...(j.plays||[])],seen=new Set();return raw.map(parseEvent).filter(x=>{if(!x)return false;let k=x.line+x.assist;if(seen.has(k))return false;seen.add(k);return true}).slice(-6)}catch{return[]}}
+function card(e,highlight,ev){let p=pair(e),html='<article class="match '+(highlight?'boro':'')+'"><div class="row"><div class="team">'+esc(name(p.h))+(highlight?' <span class="tag">BORO</span>':'')+'<br>'+esc(name(p.a))+'</div><div><div class="score">'+esc(result(e))+'</div><div class="time">'+esc(when(e))+'</div></div></div>';if(ev.length)html+='<div class="events">'+ev.map(x=>'<div>'+esc(x.line)+(x.assist?' <span class="assist">(Assist: '+esc(x.assist)+')</span>':'')+'</div>').join('')+'</div>';return html+'</article>'}
+async function load(){let b=$('refresh');b.disabled=true;$('updated').textContent='Updating…';$('today').textContent=new Date().toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'long',day:'numeric',month:'long'}).toUpperCase();try{let [pl,ch]=await Promise.all([board('eng.1'),board('eng.2')]),boros=[...new Map([...pl,...ch].filter(boro).map(e=>[e.id,e])).values()],others=pl.filter(e=>!boro(e)).sort((a,b)=>new Date(a.date)-new Date(b.date)),tasks=[...boros.map(e=>({e,l:pl.some(x=>x.id===e.id)?'eng.1':'eng.2'})),...others.map(e=>({e,l:'eng.1'}))],evs=await Promise.all(tasks.map(x=>events(x.e,x.l))),map=new Map(tasks.map((x,i)=>[x.e.id,evs[i]]));
+$('boro').innerHTML=boros.length?'<div class="section"><span>MIDDLESBROUGH</span><span>UP THE BORO</span></div>'+boros.map(e=>card(e,true,map.get(e.id)||[])).join(''):'';
+$('premier').innerHTML='<div class="section"><span>PREMIER LEAGUE</span><span>'+pl.length+' FIXTURES</span></div>'+(pl.length?others.map(e=>card(e,false,map.get(e.id)||[])).join(''):'<div class="empty">No Premier League fixtures today.</div>');
+$('updated').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}catch(e){$('updated').innerHTML='<span class="error">Scores unavailable</span>'; $('premier').innerHTML='<div class="empty">Could not load the football feed. Tap Refresh to try again.<br>'+esc(e.message)+'</div>'}finally{b.disabled=false}}
+$('refresh').addEventListener('click',load);load();setInterval(load,60000);
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script></body></html>
