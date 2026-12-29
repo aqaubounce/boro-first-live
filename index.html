@@ -24,12 +24,17 @@ button{background:#263844;border:1px solid #40515e;color:white;border-radius:12p
 .fplmark{display:inline-block;background:#5b3d91;color:#fff;border-radius:5px;padding:2px 5px;font-size:9px;font-weight:800;margin-left:4px}
 .fplpanel{border:1px solid #5b3d91;background:#251d36;border-radius:10px;padding:8px;margin-top:9px;font-size:11px}
 .fplpanel b{color:#d7baff}
+.squadbox{background:#1d2a35;border:1px solid #5b3d91;border-radius:14px;padding:12px;margin:8px 0 16px}
+.squadhead{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:900;letter-spacing:.08em}
+.squadgrid{display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;margin-top:8px}
+.squadplayer{display:flex;justify-content:space-between;gap:5px;padding:5px 0;border-bottom:1px solid #ffffff12;font-size:11px}
+.squadplayer small{color:var(--muted)}.squadplayer strong{white-space:nowrap;color:#d7baff}
 
 .empty{background:var(--panel);border-radius:14px;padding:22px;text-align:center;color:var(--muted)}footer{text-align:center;color:#82919d;font-size:11px;padding:22px 0}.error{color:#ff8798}
 </style></head><body><main>
 <header><div><div class="brand">BORO <b>FIRST</b> LIVE</div><div class="sub">Every score. Boro at the top.</div></div><button id="refresh">↻ Refresh</button></header>
 <div class="status"><span id="today">TODAY</span><span id="updated">Loading scores…</span></div>
-<div id="boro"></div><div id="premier"></div>
+<div id="fpl"></div><div id="boro"></div><div id="premier"></div>
 <footer>Refreshes every 60 seconds while this page is open.<br>Match events and assists shown when supplied by the data provider.</footer>
 </main><script>
 const API='https://site.api.espn.com/apis/site/v2/sports/soccer';
@@ -85,6 +90,13 @@ async function loadFPL(){
   fplGameweek=gw.name;
  }catch(e){console.warn('FPL data unavailable',e);fplPlayers=new Map();fplPicks=[];fplGameweek=null}
 }
+function renderFPL(){
+ const root=$('fpl');if(!root)return;
+ if(!fplPicks.length){root.innerHTML='<div class="squadbox"><b>FANTASY PREMIER LEAGUE</b><p class="muted">Squad data is temporarily unavailable.</p></div>';return}
+ const starters=fplPicks.filter(p=>p.multiplier>0),bench=fplPicks.filter(p=>p.multiplier===0);
+ const line=p=>{const a=fplPlayers.get(p.id);return '<div class="squadplayer"><span>'+esc(a?.web_name||'Player')+(p.captain?' <small>CAPTAIN</small>':p.vice?' <small>VICE</small>':'')+'</span><strong>'+p.points+' pts</strong></div>'};
+ root.innerHTML='<section class="squadbox"><div class="squadhead"><span>YOUR FPL SQUAD</span><span>'+esc(fplGameweek||'FPL')+'</span></div><div class="squadgrid">'+starters.map(line).join('')+'</div><div class="muted" style="margin-top:10px">BENCH</div><div class="squadgrid">'+bench.map(line).join('')+'</div></section>';
+}
 function fplPlayer(n){if(!n)return null;const key=n.toLowerCase().replace(/[^a-z]/g,'');for(const p of fplPicks){const a=fplPlayers.get(p.id);if(a&&[a.web_name,a.first_name+' '+a.second_name,a.second_name].some(v=>v&&v.toLowerCase().replace(/[^a-z]/g,'')===key))return{...p,player:a}}return null}
 function marked(n){const p=fplPlayer(n);return p?'<span class="fplmark">'+(p.captain?'C ':'')+p.points+' FPL pts</span>':''}
 function card(e,highlight,ev){
@@ -97,7 +109,7 @@ function card(e,highlight,ev){
  if(involved.length)html+='<div class="fplpanel"><b>YOUR FPL PLAYERS</b><br>'+involved.map(n=>esc(n)+marked(n)).join(' · ')+'</div>';
  return html+'</article>'
 }
-async function load(){let b=$('refresh');b.disabled=true;$('updated').textContent='Updating…';$('today').textContent=new Date().toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'long',day:'numeric',month:'long'}).toUpperCase();try{await loadFPL();let [pl,ch]=await Promise.all([board('eng.1'),board('eng.2')]),boros=[...new Map([...pl,...ch].filter(boro).map(e=>[e.id,e])).values()],others=pl.filter(e=>!boro(e)).sort((a,b)=>new Date(a.date)-new Date(b.date)),tasks=[...boros.map(e=>({e,l:pl.some(x=>x.id===e.id)?'eng.1':'eng.2'})),...others.map(e=>({e,l:'eng.1'}))],evs=await Promise.all(tasks.map(x=>events(x.e,x.l))),map=new Map(tasks.map((x,i)=>[x.e.id,evs[i]]));
+async function load(){let b=$('refresh');b.disabled=true;$('updated').textContent='Updating…';$('today').textContent=new Date().toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'long',day:'numeric',month:'long'}).toUpperCase();try{await loadFPL();renderFPL();let [pl,ch]=await Promise.all([board('eng.1'),board('eng.2')]),boros=[...new Map([...pl,...ch].filter(boro).map(e=>[e.id,e])).values()],others=pl.filter(e=>!boro(e)).sort((a,b)=>new Date(a.date)-new Date(b.date)),tasks=[...boros.map(e=>({e,l:pl.some(x=>x.id===e.id)?'eng.1':'eng.2'})),...others.map(e=>({e,l:'eng.1'}))],evs=await Promise.all(tasks.map(x=>events(x.e,x.l))),map=new Map(tasks.map((x,i)=>[x.e.id,evs[i]]));
 $('boro').innerHTML=boros.length?'<div class="section"><span>MIDDLESBROUGH</span><span>UP THE BORO</span></div>'+boros.map(e=>card(e,true,map.get(e.id)||[])).join(''):'';
 $('premier').innerHTML='<div class="section"><span>PREMIER LEAGUE</span><span>'+pl.length+' FIXTURES</span></div>'+(pl.length?others.map(e=>card(e,false,map.get(e.id)||[])).join(''):'<div class="empty">No Premier League fixtures today.</div>');
 $('updated').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+(fplGameweek?' · '+fplGameweek+' FPL':' · FPL unavailable');
