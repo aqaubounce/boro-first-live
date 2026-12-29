@@ -36,10 +36,30 @@ const name=c=>c?.team?.displayName||c?.team?.name||'TBC', boro=e=>/middlesbrough
 const state=e=>e.status?.type?.state;
 function when(e){if(state(e)==='in')return (e.status.displayClock||'LIVE')+(e.status.period===2?' · 2ND':'');if(state(e)==='post'||e.status?.type?.completed)return 'FULL TIME';return new Date(e.date).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})}
 function result(e){let p=pair(e);return state(e)==='pre'?'v':(p.h?.score??0)+' – '+(p.a?.score??0)}
-function parseEvent(d){let type=(d.type?.text||d.type?.name||d.text||'').toLowerCase(),desc=d.text||d.shortText||d.description||'',names=(d.athletesInvolved||d.athletes||[]).map(a=>a.displayName||a.fullName).filter(Boolean),clock=d.clock?.displayValue||d.displayClock||'';
-if(d.scoringPlay||/goal|penalty scored|own goal/.test(type+' '+desc.toLowerCase())){let assist=names[1]||((desc.match(/assist(?:ed)? by\s+([^.,;(]+)/i)||[])[1]||'');return{line:'⚽ '+(names[0]||d.athlete?.displayName||desc||'Goal')+' '+clock,assist}}
+function parseEvent(d){
+const type=(d.type?.text||d.type?.name||d.type||'').toString().toLowerCase();
+const desc=(d.text||d.shortText||d.description||d.headline||'').toString();
+const people=[...(d.athletesInvolved||[]),...(d.athletes||[]),...(d.participants||[])];
+const personName=a=>typeof a==='string'?a:(a?.displayName||a?.fullName||a?.athlete?.displayName||a?.athlete?.fullName||a?.name||'');
+const names=people.map(personName).filter(Boolean);
+const clock=d.clock?.displayValue||d.clock?.displayClock||d.displayClock||d.time?.displayValue||'';
+const isGoal=d.scoringPlay===true||/goal|penalty scored|own goal/.test(type+' '+desc.toLowerCase());
+if(isGoal){
+let assist='';
+const assistObjects=[d.assists,d.assist,d.scoringPlay?.assists,d.scoringPlay?.assist,d.details?.assists,d.details?.assist].flat().filter(Boolean);
+for(const a of assistObjects){const n=personName(a?.athlete||a);if(n){assist=n;break}}
+if(!assist){
+const marked=people.find(a=>/assist/i.test([a?.type?.text,a?.type?.name,a?.role,a?.position,a?.description].filter(Boolean).join(' ')));
+if(marked)assist=personName(marked);
+}
+if(!assist)assist=names[1]||((desc.match(/assist(?:ed)? by\\s+([^.,;(]+)/i)||[])[1]||'');
+const scorer=names[0]||personName(d.athlete)||personName(d.scorer)||desc||'Goal';
+return{line:'⚽ '+scorer+(clock?' '+clock:''),assist};
+}
 if(d.yellowCard||/yellow card|caution/.test(type+' '+desc.toLowerCase()))return{line:'🟨 '+(names[0]||desc)+' '+clock};
-if(d.redCard||/red card|sent off/.test(type+' '+desc.toLowerCase()))return{line:'🟥 '+(names[0]||desc)+' '+clock};return null}
+if(d.redCard||/red card|sent off/.test(type+' '+desc.toLowerCase()))return{line:'🟥 '+(names[0]||desc)+' '+clock};
+return null;
+}
 async function events(e,league){if(state(e)==='pre')return[];try{let j=await get('/'+league+'/summary?event='+e.id),raw=[...(comp(e).details||[]),...(j.scoringPlays||[]),...(j.plays||[])],seen=new Set();return raw.map(parseEvent).filter(x=>{if(!x)return false;let k=x.line+x.assist;if(seen.has(k))return false;seen.add(k);return true}).slice(-6)}catch{return[]}}
 function card(e,highlight,ev){let p=pair(e),html='<article class="match '+(highlight?'boro':'')+'"><div class="row"><div class="team">'+esc(name(p.h))+(highlight?' <span class="tag">BORO</span>':'')+'<br>'+esc(name(p.a))+'</div><div><div class="score">'+esc(result(e))+'</div><div class="time">'+esc(when(e))+'</div></div></div>';if(ev.length)html+='<div class="events">'+ev.map(x=>'<div>'+esc(x.line)+(x.assist?' <span class="assist">(Assist: '+esc(x.assist)+')</span>':'')+'</div>').join('')+'</div>';return html+'</article>'}
 async function load(){let b=$('refresh');b.disabled=true;$('updated').textContent='Updating…';$('today').textContent=new Date().toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'long',day:'numeric',month:'long'}).toUpperCase();try{let [pl,ch]=await Promise.all([board('eng.1'),board('eng.2')]),boros=[...new Map([...pl,...ch].filter(boro).map(e=>[e.id,e])).values()],others=pl.filter(e=>!boro(e)).sort((a,b)=>new Date(a.date)-new Date(b.date)),tasks=[...boros.map(e=>({e,l:pl.some(x=>x.id===e.id)?'eng.1':'eng.2'})),...others.map(e=>({e,l:'eng.1'}))],evs=await Promise.all(tasks.map(x=>events(x.e,x.l))),map=new Map(tasks.map((x,i)=>[x.e.id,evs[i]]));
