@@ -16,7 +16,15 @@ button{background:#263844;border:1px solid #40515e;color:white;border-radius:12p
 .match.boro{border-color:#a92a40;background:linear-gradient(120deg,#39202a,#1d2a35 75%)}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}.team{font-size:14px;line-height:1.7;font-weight:650}.score{font-size:21px;font-weight:900;text-align:center;white-space:nowrap}.time{font-size:11px;color:var(--muted);font-weight:750;text-align:center;margin-top:3px}
 .tag{background:var(--red);border-radius:5px;padding:3px 6px;font-size:9px;margin-left:6px}
-.events{border-top:1px solid #ffffff20;margin-top:10px;padding-top:8px;display:grid;gap:5px;font-size:12px}.assist{color:var(--muted)}
+.events{border-top:1px solid #ffffff20;margin-top:10px;padding-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px}
+.eventside{min-width:0;padding:5px 7px;border-radius:9px;background:#ffffff08}
+.eventside.home{text-align:left}.eventside.away{text-align:right}
+.eventside h4{font-size:10px;color:var(--muted);letter-spacing:.06em;margin:0 0 6px;text-transform:uppercase}
+.eventline{margin:5px 0;line-height:1.35}.assist{color:var(--muted)}
+.fplmark{display:inline-block;background:#5b3d91;color:#fff;border-radius:5px;padding:2px 5px;font-size:9px;font-weight:800;margin-left:4px}
+.fplpanel{border:1px solid #5b3d91;background:#251d36;border-radius:10px;padding:8px;margin-top:9px;font-size:11px}
+.fplpanel b{color:#d7baff}
+
 .empty{background:var(--panel);border-radius:14px;padding:22px;text-align:center;color:var(--muted)}footer{text-align:center;color:#82919d;font-size:11px;padding:22px 0}.error{color:#ff8798}
 </style></head><body><main>
 <header><div><div class="brand">BORO <b>FIRST</b> LIVE</div><div class="sub">Every score. Boro at the top.</div></div><button id="refresh">↻ Refresh</button></header>
@@ -54,18 +62,45 @@ if(marked)assist=personName(marked);
 }
 if(!assist)assist=names[1]||((desc.match(/assist(?:ed)? by\\s+([^.,;(]+)/i)||[])[1]||'');
 const scorer=names[0]||personName(d.athlete)||personName(d.scorer)||desc||'Goal';
-return{line:'⚽ '+scorer+(clock?' '+clock:''),assist};
+return{line:'⚽ '+scorer+(clock?' '+clock:''),scorer,assist,teamId:d.team?.id||d.teamId||d.competitor?.id||null,team:/away/i.test(d.team?.homeAway||d.homeAway||'')?'away':'home'};
 }
 if(d.yellowCard||/yellow card|caution/.test(type+' '+desc.toLowerCase()))return{line:'🟨 '+(names[0]||desc)+' '+clock};
 if(d.redCard||/red card|sent off/.test(type+' '+desc.toLowerCase()))return{line:'🟥 '+(names[0]||desc)+' '+clock};
 return null;
 }
 async function events(e,league){if(state(e)==='pre')return[];try{let j=await get('/'+league+'/summary?event='+e.id),raw=[...(comp(e).details||[]),...(j.scoringPlays||[]),...(j.plays||[])],seen=new Set();return raw.map(parseEvent).filter(x=>{if(!x)return false;let k=x.line+x.assist;if(seen.has(k))return false;seen.add(k);return true}).slice(-6)}catch{return[]}}
-function card(e,highlight,ev){let p=pair(e),html='<article class="match '+(highlight?'boro':'')+'"><div class="row"><div class="team">'+esc(name(p.h))+(highlight?' <span class="tag">BORO</span>':'')+'<br>'+esc(name(p.a))+'</div><div><div class="score">'+esc(result(e))+'</div><div class="time">'+esc(when(e))+'</div></div></div>';if(ev.length)html+='<div class="events">'+ev.map(x=>'<div>'+esc(x.line)+(x.assist?' <span class="assist">(Assist: '+esc(x.assist)+')</span>':'')+'</div>').join('')+'</div>';return html+'</article>'}
-async function load(){let b=$('refresh');b.disabled=true;$('updated').textContent='Updating…';$('today').textContent=new Date().toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'long',day:'numeric',month:'long'}).toUpperCase();try{let [pl,ch]=await Promise.all([board('eng.1'),board('eng.2')]),boros=[...new Map([...pl,...ch].filter(boro).map(e=>[e.id,e])).values()],others=pl.filter(e=>!boro(e)).sort((a,b)=>new Date(a.date)-new Date(b.date)),tasks=[...boros.map(e=>({e,l:pl.some(x=>x.id===e.id)?'eng.1':'eng.2'})),...others.map(e=>({e,l:'eng.1'}))],evs=await Promise.all(tasks.map(x=>events(x.e,x.l))),map=new Map(tasks.map((x,i)=>[x.e.id,evs[i]]));
+let fplPlayers=new Map(),fplPicks=[],fplGameweek=null;
+const FPL_PROXY='https://proxy.cors.dev/https://fantasy.premierleague.com/api';
+async function fpl(path){const r=await fetch(FPL_PROXY+path,{cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('FPL '+r.status);return r.json()}
+async function loadFPL(){
+ try{
+  const [entry,base]=await Promise.all([fpl('/entry/626869/'),fpl('/bootstrap-static/')]);
+  let gw=base.events.find(x=>x.is_current)||base.events.find(x=>x.is_next)||base.events[base.events.length-1], picks;
+  try{picks=await fpl('/entry/626869/event/'+gw.id+'/picks/')}
+  catch(e){gw=base.events.filter(x=>x.finished).slice(-1)[0];if(!gw)throw e;picks=await fpl('/entry/626869/event/'+gw.id+'/picks/')}
+  const live=await fpl('/event/'+gw.id+'/live/');
+  const stats=new Map(live.elements.map(x=>[x.id,x.stats]));
+  fplPlayers=new Map(base.elements.map(x=>[x.id,x]));
+  fplPicks=picks.picks.map(x=>({id:x.element,multiplier:x.multiplier,captain:x.is_captain,vice:x.is_vice_captain,points:(stats.get(x.element)||{}).total_points||0}));
+  fplGameweek=gw.name;
+ }catch(e){console.warn('FPL data unavailable',e);fplPlayers=new Map();fplPicks=[];fplGameweek=null}
+}
+function fplPlayer(n){if(!n)return null;const key=n.toLowerCase().replace(/[^a-z]/g,'');for(const p of fplPicks){const a=fplPlayers.get(p.id);if(a&&[a.web_name,a.first_name+' '+a.second_name,a.second_name].some(v=>v&&v.toLowerCase().replace(/[^a-z]/g,'')===key))return{...p,player:a}}return null}
+function marked(n){const p=fplPlayer(n);return p?'<span class="fplmark">'+(p.captain?'C ':'')+p.points+' FPL pts</span>':''}
+function card(e,highlight,ev){
+ let p=pair(e),home=[],away=[];
+ for(const x of ev){const side=x.teamId&&String(x.teamId)===String(p.a?.id)?away:x.teamId&&String(x.teamId)===String(p.h?.id)?home:(x.team==='away'?away:home);side.push(x)}
+ const render=list=>list.map(x=>'<div class="eventline">'+esc(x.line)+marked(x.scorer)+(x.assist?' <span class="assist">(Assist: '+esc(x.assist)+')</span>'+marked(x.assist):'')+'</div>').join('')||'<div class="muted">No events</div>';
+ let html='<article class="match '+(highlight?'boro':'')+'"><div class="row"><div class="team">'+esc(name(p.h))+(highlight?' <span class="tag">BORO</span>':'')+'<br>'+esc(name(p.a))+'</div><div><div class="score">'+esc(result(e))+'</div><div class="time">'+esc(when(e))+'</div></div></div>';
+ if(ev.length)html+='<div class="events"><div class="eventside home"><h4>'+esc(name(p.h))+'</h4>'+render(home)+'</div><div class="eventside away"><h4>'+esc(name(p.a))+'</h4>'+render(away)+'</div></div>';
+ const involved=[...new Set(ev.flatMap(x=>[x.scorer,x.assist]).filter(n=>fplPlayer(n)))];
+ if(involved.length)html+='<div class="fplpanel"><b>YOUR FPL PLAYERS</b><br>'+involved.map(n=>esc(n)+marked(n)).join(' · ')+'</div>';
+ return html+'</article>'
+}
+async function load(){let b=$('refresh');b.disabled=true;$('updated').textContent='Updating…';$('today').textContent=new Date().toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'long',day:'numeric',month:'long'}).toUpperCase();try{await loadFPL();let [pl,ch]=await Promise.all([board('eng.1'),board('eng.2')]),boros=[...new Map([...pl,...ch].filter(boro).map(e=>[e.id,e])).values()],others=pl.filter(e=>!boro(e)).sort((a,b)=>new Date(a.date)-new Date(b.date)),tasks=[...boros.map(e=>({e,l:pl.some(x=>x.id===e.id)?'eng.1':'eng.2'})),...others.map(e=>({e,l:'eng.1'}))],evs=await Promise.all(tasks.map(x=>events(x.e,x.l))),map=new Map(tasks.map((x,i)=>[x.e.id,evs[i]]));
 $('boro').innerHTML=boros.length?'<div class="section"><span>MIDDLESBROUGH</span><span>UP THE BORO</span></div>'+boros.map(e=>card(e,true,map.get(e.id)||[])).join(''):'';
 $('premier').innerHTML='<div class="section"><span>PREMIER LEAGUE</span><span>'+pl.length+' FIXTURES</span></div>'+(pl.length?others.map(e=>card(e,false,map.get(e.id)||[])).join(''):'<div class="empty">No Premier League fixtures today.</div>');
-$('updated').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+$('updated').textContent='Updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+(fplGameweek?' · '+fplGameweek+' FPL':' · FPL unavailable');
 }catch(e){$('updated').innerHTML='<span class="error">Scores unavailable</span>'; $('premier').innerHTML='<div class="empty">Could not load the football feed. Tap Refresh to try again.<br>'+esc(e.message)+'</div>'}finally{b.disabled=false}}
 $('refresh').addEventListener('click',load);load();setInterval(load,60000);
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
