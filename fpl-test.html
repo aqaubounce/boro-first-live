@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boro First – FPL connection test</title>
+<style>
+body{margin:0;background:#101820;color:#f5f7fa;font:16px -apple-system,BlinkMacSystemFont,sans-serif;padding:22px;max-width:680px;margin:auto}
+h1{font-size:22px}p,small{color:#aab5bf}.panel{background:#1d2a35;border:1px solid #344653;border-radius:14px;padding:15px;margin:12px 0}
+.ok{color:#65d69a}.bad{color:#ff8798}.player{display:flex;justify-content:space-between;border-bottom:1px solid #ffffff18;padding:9px 0}.player:last-child{border:0}
+button{background:#c8102e;color:white;border:0;padding:12px 16px;border-radius:10px;font-weight:700}
+</style>
+<h1>⚽ Boro First Live – FPL test</h1>
+<p>Checking the free Fantasy Premier League data connection for team 626869.</p>
+<div id="status" class="panel">Connecting…</div><div id="squad" class="panel"></div>
+<button onclick="run()">Test again</button>
+<script>
+const TEAM_ID=626869, PROXY='https://proxy.cors.dev/https://fantasy.premierleague.com/api';
+const $=id=>document.getElementById(id);
+async function fpl(path){
+ const r=await fetch(PROXY+path,{cache:'no-store',credentials:'omit'});
+ if(!r.ok) throw new Error('FPL '+path+' returned '+r.status);
+ return r.json();
+}
+async function run(){
+ $('status').textContent='Checking FPL profile and current gameweek…';$('squad').textContent='';
+ try{
+  const [entry,base]=await Promise.all([fpl('/entry/'+TEAM_ID+'/'),fpl('/bootstrap-static/')]);
+  const gw=base.events.find(e=>e.is_current)||base.events.find(e=>e.is_next)||base.events[base.events.length-1];
+  $('status').innerHTML='<div class="ok">✓ FPL connection successful</div><p>Team: <b>'+safe(entry.name)+'</b><br>Gameweek: <b>'+safe(gw.name)+'</b><br>Overall points: <b>'+entry.summary_overall_points+'</b><br>Overall rank: <b>'+Number(entry.summary_overall_rank).toLocaleString('en-GB')+'</b></p>';
+  let picksData;
+  try{picksData=await fpl('/entry/'+TEAM_ID+'/event/'+gw.id+'/picks/')}
+  catch(e){
+    const prev=base.events.filter(x=>x.finished).slice(-1)[0];
+    if(!prev) throw e;
+    picksData=await fpl('/entry/'+TEAM_ID+'/event/'+prev.id+'/picks/');
+    $('status').innerHTML+='<p>Current gameweek picks not published yet; showing '+safe(prev.name)+' instead.</p>';
+  }
+  const liveGw=Number(picksData.entry_history?.event||gw.id);
+  const live=await fpl('/event/'+liveGw+'/live/');
+  const players=new Map(base.elements.map(p=>[p.id,p]));
+  const liveMap=new Map(live.elements.map(p=>[p.id,p.stats]));
+  $('squad').innerHTML='<h2>Your 15 players · '+safe(picksData.entry_history?.event_name||('GW '+liveGw))+'</h2>'+picksData.picks.map(p=>{
+   const player=players.get(p.element),stats=liveMap.get(p.element)||{};
+   const role=p.multiplier===0?'Bench':p.is_captain?'Captain':p.is_vice_captain?'Vice-captain':'Starting XI';
+   return '<div class="player"><span>'+safe(player?.web_name||('Player '+p.element))+' <small>· '+role+'</small></span><b>'+Number(stats.total_points||0)+' pts</b></div>';
+  }).join('');
+ }catch(e){
+  $('status').innerHTML='<span class="bad">Connection test failed</span><p>'+safe(e.message)+'</p><small>If the proxy or FPL endpoint is temporarily unavailable, try again later. The live scoreboard has not been changed.</small>';
+ }
+}
+function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+run();
+</script></html>
